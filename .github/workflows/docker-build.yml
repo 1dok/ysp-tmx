@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Create a GitHub Release with the ARM64 Docker image'
+        description: 'Publish this build as a GitHub Release'
         required: true
         default: false
         type: boolean
@@ -86,6 +86,7 @@ jobs:
         run: |
           mapfile -t tags <<< "$IMAGE_TAGS"
           docker save "${tags[@]}" | gzip -1 > ysp-tmx-arm64.tar.gz
+          gzip -t ysp-tmx-arm64.tar.gz
           ls -lh ysp-tmx-arm64.tar.gz
 
       - name: Upload ARM64 Docker archive
@@ -117,13 +118,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: arm64-${{ github.sha }}
-          name: ARM64 Build ${{ github.sha }}
+          name: ysp-tmx ARM64 Build ${{ github.sha }}
           body: |
-            ARM64 Docker image for ysp-tmx.
+            ## ysp-tmx ARM64 Docker Image
 
-            Architecture: linux/arm64
-            Source branch: arm64-deploy
-            Source commit: ${{ github.sha }}
+            - Architecture: linux/arm64
+            - Source branch: arm64-deploy
+            - Source commit: ${{ github.sha }}
 
             Docker archive: ysp-tmx-arm64.tar.gz
           files: dist/ysp-tmx-arm64.tar.gz
