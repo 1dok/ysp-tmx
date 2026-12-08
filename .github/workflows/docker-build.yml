@@ -5,20 +5,23 @@ on:
   push:
     branches:
       - arm64-deploy
+
   workflow_dispatch:
-
-permissions:
-  contents: read
-  packages: write
-
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: 1dok/ysp-tmx
+    inputs:
+      publish_release:
+        description: "Also publish this TAR as a GitHub Release"
+        required: true
+        default: false
+        type: boolean
 
 jobs:
   build-and-push:
-    name: Build linux/arm64 image
+    name: Build, Export TAR and Push ARM64 Image
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Checkout source
@@ -33,27 +36,93 @@ jobs:
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate image tags
+        id: vars
+        shell: bash
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "IMAGE_SHA_TAG=ghcr.io/1dok/ysp-tmx:sha-${SHORT_SHA}" >> "$GITHUB_ENV"
+
+      - name: Generate image metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ghcr.io/1dok/ysp-tmx
           tags: |
             type=raw,value=latest
             type=sha,prefix=sha-
 
-      - name: Build and push ARM64 image
+      - name: Build and export ARM64 Docker image
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ env.IMAGE_SHA_TAG }}
           labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=docker,dest=/tmp/ysp-tmx-arm64.tar
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Load image and push to GHCR
+        shell: bash
+        run: |
+          docker load -i /tmp/ysp-tmx-arm64.tar
+
+          docker tag "$IMAGE_SHA_TAG" ghcr.io/1dok/ysp-tmx:latest
+
+          docker push "$IMAGE_SHA_TAG"
+          docker push ghcr.io/1dok/ysp-tmx:latest
+
+      - name: Compress Docker image TAR
+        shell: bash
+        run: |
+          gzip -1 /tmp/ysp-tmx-arm64.tar
+          mv /tmp/ysp-tmx-arm64.tar.gz ./ysp-tmx-arm64.tar.gz
+
+          ls -lh ./ysp-tmx-arm64.tar.gz
+          sha256sum ./ysp-tmx-arm64.tar.gz
+
+      - name: Upload ARM64 TAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ysp-tmx-arm64
+          path: ./ysp-tmx-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download ARM64 TAR artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ysp-tmx-arm64
+          path: ./dist
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: arm64-${{ github.sha }}
+          name: YSP-TMX ARM64 ${{ github.sha }}
+          body: |
+            ARM64 Docker image for Hlink H28K / iStoreOS.
+
+            Image: ghcr.io/1dok/ysp-tmx
+            Platform: linux/arm64
+            Source branch: arm64-deploy
+            Commit: ${{ github.sha }}
+          files: ./dist/ysp-tmx-arm64.tar.gz
+          make_latest: false
