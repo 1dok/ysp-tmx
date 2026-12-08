@@ -114,11 +114,17 @@ jobs:
           name: ysp-tmx-arm64
           path: dist
 
+      - name: Generate release date
+        id: version
+        run: |
+          echo "date=$(TZ=Asia/Shanghai date +'%Y%m%d')" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: arm64-${{ github.sha }}
-          name: ysp-tmx ARM64 Build ${{ github.sha }}
+          tag_name: arm64-${{ steps.version.outputs.date }}
+          target_commitish: ${{ github.sha }}
+          name: ysp-tmx ARM64 ${{ steps.version.outputs.date }}
           body: |
             ## ysp-tmx ARM64 Docker Image
 
