@@ -2,10 +2,6 @@
 name: Build and Publish ARM64 Docker Image
 
 on:
-  push:
-    branches:
-      - arm64-deploy
-
   workflow_dispatch:
     inputs:
       publish_release:
@@ -24,7 +20,7 @@ env:
 
 jobs:
   build-and-push:
-    name: Build, Push and Export ARM64 Image
+    name: Build and Push ARM64 Docker Image
     runs-on: ubuntu-latest
 
     steps:
@@ -53,49 +49,17 @@ jobs:
             type=raw,value=latest
             type=sha,prefix=sha-
 
-      - name: Build ARM64 Docker archive
+      - name: Build and Push ARM64 Docker Image
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/arm64
-          push: false
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=docker,dest=/tmp/ysp-tmx-arm64.tar
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Load Docker image
-        run: docker load -i /tmp/ysp-tmx-arm64.tar
-
-      - name: Push images to GHCR
-        env:
-          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
-        run: |
-          while IFS= read -r tag; do
-            if [ -n "$tag" ]; then
-              docker image inspect "$tag" >/dev/null
-              docker push "$tag"
-            fi
-          done <<< "$IMAGE_TAGS"
-
-      - name: Export compressed Docker image
-        env:
-          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
-        run: |
-          mapfile -t tags <<< "$IMAGE_TAGS"
-          docker save "${tags[@]}" | gzip -1 > ysp-tmx-arm64.tar.gz
-          gzip -t ysp-tmx-arm64.tar.gz
-          ls -lh ysp-tmx-arm64.tar.gz
-
-      - name: Upload ARM64 Docker archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: ysp-tmx-arm64
-          path: ysp-tmx-arm64.tar.gz
-          if-no-files-found: error
-          retention-days: 30
 
   publish-release:
     name: Publish GitHub Release
@@ -108,16 +72,31 @@ jobs:
       contents: write
 
     steps:
-      - name: Download ARM64 Docker archive
-        uses: actions/download-artifact@v4
+      - name: Checkout source
+        uses: actions/checkout@v6
         with:
-          name: ysp-tmx-arm64
-          path: dist
+          ref: ${{ github.sha }}
 
       - name: Generate release date
         id: version
         run: |
           echo "date=$(TZ=Asia/Shanghai date +'%Y%m%d')" >> "$GITHUB_OUTPUT"
+
+      - name: Check release tag
+        run: |
+          TAG="arm64-${{ steps.version.outputs.date }}"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Error: Tag $TAG already exists."
+            echo "Please check the existing Release before publishing again."
+            exit 1
+          else
+            STATUS=$?
+            if [ "$STATUS" -ne 2 ]; then
+              echo "Error: Unable to check the remote Git tag."
+              exit "$STATUS"
+            fi
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -131,8 +110,9 @@ jobs:
             - Architecture: linux/arm64
             - Source branch: arm64-deploy
             - Source commit: ${{ github.sha }}
+            - HTTP port: 8769
+            - Node.js engine port: 18789
 
-            Docker archive: ysp-tmx-arm64.tar.gz
-          files: dist/ysp-tmx-arm64.tar.gz
+            Docker image: ghcr.io/1dok/ysp-tmx:latest
           generate_release_notes: true
           make_latest: true
