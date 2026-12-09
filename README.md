@@ -44,7 +44,7 @@ sh -c "$(wget -O- https://raw.githubusercontent.com/tmxk2020/ysp-live/main/insta
 
 | 功能 | 地址 |
 |---|---|
-| 全频道 M3U 订阅 | `http://设备IP:8767/all.m3u` |
+| 全频道 M3U 订阅 | `http://设备IP:8769/all.m3u` |
 | 健康检查 | `http://设备IP:8767/health` |
 | 运行诊断 | `http://设备IP:8767/diag` |
 
